@@ -14,6 +14,8 @@ import { friendlyError } from "@/lib/errors";
 import { Check, Plus, X } from "lucide-react";
 
 export type UpkeepTask = { id: string; title: string; months: number | null; rule: Recurrence | null; schedule: string; category: string | null; last: string | null; due: string | null; state: DueState };
+/** Upkeep that happens once: a repair or a one-off maintenance job. */
+export type OneTimeTask = { id: string; title: string; status: string; category: string | null; target: string | null; note: string | null; overdue: boolean; priority: number };
 export type HistoryEntry = { id: string; projectId: string; title: string; date: string; cost: number | null; notes: string | null };
 
 const every = (m: number | null) => (!m ? "No schedule set" : m === 12 ? "Every year" : m === 24 ? "Every 2 years" : m === 1 ? "Every month" : `Every ${m} months`);
@@ -38,8 +40,8 @@ const STATE_STYLE: Record<DueState, { label: (t: UpkeepTask) => string; style: R
   later: { label: (t) => `Next ${prettyDate(t.due!)}`, style: { background: "color-mix(in srgb, var(--moss) 14%, transparent)", color: "var(--moss)" } },
 };
 
-export default function UpkeepBoard({ tasks, history, categories, existingTitles, defaultOwner }: {
-  tasks: UpkeepTask[]; history: HistoryEntry[]; categories: { id: string; name: string }[]; existingTitles: string[]; defaultOwner: string | null;
+export default function UpkeepBoard({ tasks, oneTime, history, categories, existingTitles, defaultOwner }: {
+  tasks: UpkeepTask[]; oneTime: OneTimeTask[]; history: HistoryEntry[]; categories: { id: string; name: string }[]; existingTitles: string[]; defaultOwner: string | null;
 }) {
   const router = useRouter();
   const [logging, setLogging] = useState<LogTarget | null>(null);
@@ -64,7 +66,7 @@ export default function UpkeepBoard({ tasks, history, categories, existingTitles
     setBusy(true);
     const today = new Date().toISOString().slice(0, 10);
     const rows = STARTER.filter((s) => picked.includes(s.title)).map((s) => ({
-      title: s.title, status: "Recurring", recurrence: ruleFromMonths(s.months, today), recurrence_months: s.months, priority: 2, owner: defaultOwner, seasons: [] as string[],
+      title: s.title, kind: "upkeep", status: "Recurring", recurrence: ruleFromMonths(s.months, today), recurrence_months: s.months, priority: 2, owner: defaultOwner, seasons: [] as string[],
     }));
     const { error } = await createClient().from("projects").insert(rows);
     setBusy(false);
@@ -74,6 +76,7 @@ export default function UpkeepBoard({ tasks, history, categories, existingTitles
   }
 
   const years = [...new Set(history.map((h) => h.date.slice(0, 4)))];
+  const overdue = tasks.filter((t) => t.state === "overdue").length + oneTime.filter((t) => t.overdue).length;
 
   return (
     <>
@@ -81,15 +84,16 @@ export default function UpkeepBoard({ tasks, history, categories, existingTitles
         <div>
           <h1 className="text-3xl">Upkeep</h1>
           <p className="text-sm text-muted">
-            {tasks.length} recurring task{tasks.length === 1 ? "" : "s"}
-            {tasks.filter((t) => t.state === "overdue").length > 0 && <> · <b className="font-medium text-berry">{tasks.filter((t) => t.state === "overdue").length} overdue</b></>}
+            {tasks.length} recurring · {oneTime.length} one-time
+            {overdue > 0 && <> · <b className="font-medium text-berry">{overdue} overdue</b></>}
           </p>
         </div>
-        <button type="button" onClick={() => setAdding(true)} className="btn inline-flex shrink-0"><Plus size={18} strokeWidth={1.75} aria-hidden />New task</button>
+        <button type="button" onClick={() => setAdding(true)} className="btn inline-flex shrink-0"><Plus size={18} strokeWidth={1.75} aria-hidden />Recurring task</button>
       </header>
 
-      {/* Task cards */}
-      <ul className="mt-5 grid gap-3 md:grid-cols-2">
+      {/* Recurring task cards */}
+      <h2 className="mb-3 mt-8 text-base">Recurring</h2>
+      <ul className="grid gap-3 md:grid-cols-2">
         {tasks.map((t) => (
           <li key={t.id} className="card flex items-center gap-3 p-4">
             <Link href={`/projects/${t.id}`} className="min-w-0 flex-1">
@@ -138,16 +142,41 @@ export default function UpkeepBoard({ tasks, history, categories, existingTitles
         </section>
       )}
 
+      {/* One-time upkeep: repairs and one-off maintenance */}
+      <section className="mt-8">
+        <div className="mb-3 flex items-baseline justify-between">
+          <h2 className="text-base">One-time</h2>
+          <Link href="/projects/new?kind=upkeep" className="inline-flex items-center gap-1 text-sm text-moss underline-offset-4 hover:underline"><Plus size={14} strokeWidth={1.75} aria-hidden />Add</Link>
+        </div>
+        {oneTime.length === 0 ? (
+          <p className="card p-5 text-sm text-muted">No open repairs. Add one here, or tag an existing project as Upkeep from its page or with Select on Projects.</p>
+        ) : (
+          <ul className="card divide-y divide-line overflow-hidden">
+            {oneTime.map((t) => (
+              <li key={t.id}>
+                <Link href={`/projects/${t.id}`} className="flex items-center justify-between gap-3 px-4 py-3 transition-colors duration-150 hover:bg-raised/60">
+                  <div className="min-w-0">
+                    <div className="truncate font-medium">{t.title}</div>
+                    <div className="mt-0.5 truncate text-xs text-muted">{t.category ?? "Uncategorized"} · {t.status}{!t.target && t.note ? ` · ${t.note}` : ""}</div>
+                  </div>
+                  {t.target && <span className={`shrink-0 text-xs tabular-nums ${t.overdue ? "font-medium text-berry" : "text-muted"}`}>{t.overdue ? "Overdue · " : ""}{prettyDate(t.target)}</span>}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
       {/* History */}
       <section className="mt-8">
         <h2 className="mb-3 text-base">History</h2>
-        {history.length === 0 ? <p className="card p-5 text-sm text-muted">Nothing logged yet. Each “Log it” lands here — handy records for when you sell.</p> : years.map((y) => {
+        {history.length === 0 ? <p className="card p-5 text-sm text-muted">Nothing logged yet. Each “Log it” and every finished one-time job lands here — handy records for when you sell.</p> : years.map((y) => {
           const entries = history.filter((h) => h.date.startsWith(y));
           const total = entries.reduce((s, h) => s + (h.cost ?? 0), 0);
           return (
             <div key={y} className="mb-4">
               <div className="mb-1.5 flex items-baseline justify-between px-1 text-sm font-semibold text-muted">
-                <span>{y}</span><span>{entries.length} service{entries.length === 1 ? "" : "s"}{total ? ` · ${money(total)}` : ""}</span>
+                <span>{y}</span><span className="tabular-nums">{entries.length} logged{total ? ` · ${money(total)}` : ""}</span>
               </div>
               <ul className="card divide-y divide-line overflow-hidden">
                 {entries.map((h) => (
@@ -157,7 +186,7 @@ export default function UpkeepBoard({ tasks, history, categories, existingTitles
                         <div className="truncate font-medium">{h.title}</div>
                         <div className="truncate text-xs text-muted">{prettyDate(h.date)}{h.notes ? ` · ${h.notes}` : ""}</div>
                       </div>
-                      {h.cost != null && <span className="shrink-0 text-sm text-moss">{money(h.cost)}</span>}
+                      {h.cost != null && <span className="shrink-0 text-sm tabular-nums text-muted">{money(h.cost)}</span>}
                     </Link>
                   </li>
                 ))}
@@ -210,7 +239,7 @@ function NewTaskSheet({ categories, defaultOwner, onClose }: { categories: { id:
     setBusy(true); setError(null);
     const supabase = createClient();
     const { data, error } = await supabase.from("projects").insert({
-      title: title.trim(), status: "Recurring", recurrence: rule, recurrence_months: approxMonths(rule), priority: 2, owner: defaultOwner, seasons: [], category_id: category || null,
+      title: title.trim(), kind: "upkeep", status: "Recurring", recurrence: rule, recurrence_months: approxMonths(rule), priority: 2, owner: defaultOwner, seasons: [], category_id: category || null,
     }).select("id").single();
     if (error) { setError(friendlyError(error)); setBusy(false); return; }
     if (last) {

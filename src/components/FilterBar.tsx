@@ -27,8 +27,12 @@ const viewOf = (params: URLSearchParams) => { const sp = new URLSearchParams(par
 /** "Clear all": also forgets the remembered view, so the default list comes back. */
 export function ClearAllLink() {
   const router = useRouter();
+  const params = useSearchParams();
+  // The Type switch is a view, not a filter, so clearing keeps it.
+  const kind = params.get("kind");
+  const keep = kind ? `kind=${encodeURIComponent(kind)}` : "";
   return (
-    <button type="button" onClick={() => { writeView(""); router.replace("/projects", { scroll: false }); }}
+    <button type="button" onClick={() => { writeView(keep); router.replace(`/projects${keep ? `?${keep}` : ""}`, { scroll: false }); }}
       className="shrink-0 text-sm text-moss underline">Clear all</button>
   );
 }

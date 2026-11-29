@@ -4,7 +4,7 @@ import { createContext, useContext, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { toast } from "@/lib/toast";
 import { friendlyError } from "@/lib/errors";
-import { STATUSES } from "@/lib/constants";
+import { KINDS, STATUSES } from "@/lib/constants";
 import { priorityName, type PriorityLevel } from "@/lib/priorities";
 
 type Bulk = { selecting: boolean; selected: Set<string>; toggle: (id: string) => void; start: () => void; stop: () => void };
@@ -23,8 +23,9 @@ export type BulkOptions = {
   visibleIds: string[];
 };
 
-type Field = "category_id" | "folder_id" | "priority" | "status" | "owner";
+type Field = "kind" | "category_id" | "folder_id" | "priority" | "status" | "owner";
 const FIELDS: { key: Field; label: string }[] = [
+  { key: "kind", label: "Type" },
   { key: "category_id", label: "Category" },
   { key: "folder_id", label: "Folder" },
   { key: "priority", label: "Priority" },
@@ -32,7 +33,7 @@ const FIELDS: { key: Field; label: string }[] = [
   { key: "owner", label: "Owner" },
 ];
 const today = () => new Date().toISOString().slice(0, 10);
-type Row = { id: string; category_id: string | null; folder_id: string | null; priority: number; status: string; owner: string | null; completed_on: string | null };
+type Row = { id: string; kind: string; category_id: string | null; folder_id: string | null; priority: number; status: string; owner: string | null; completed_on: string | null };
 
 /** "Select" button for the page header. */
 export function SelectButton() {
@@ -56,7 +57,7 @@ export default function BulkSelect({ children, options }: { children: React.Reac
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const value_ = (f: Field) => (f === "priority" ? String(options.priorities[0]?.value ?? 1) : f === "status" ? (options.statuses[0] ?? STATUSES[0]) : "");
+  const value_ = (f: Field) => (f === "kind" ? "upkeep" : f === "priority" ? String(options.priorities[0]?.value ?? 1) : f === "status" ? (options.statuses[0] ?? STATUSES[0]) : "");
   const bulk: Bulk = {
     selecting, selected,
     toggle: (id) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; }),
@@ -67,6 +68,7 @@ export default function BulkSelect({ children, options }: { children: React.Reac
   const allShown = options.visibleIds.length > 0 && options.visibleIds.every((id) => selected.has(id));
 
   function choices(f: Field): { value: string; label: string }[] {
+    if (f === "kind") return KINDS.map((k) => ({ value: k.value, label: k.label }));
     if (f === "category_id") return [{ value: "", label: "No category" }, ...options.categories.map((c) => ({ value: c.id, label: c.name }))];
     if (f === "folder_id") return [{ value: "", label: "No folder" }, ...options.folders.map((c) => ({ value: c.id, label: c.name }))];
     if (f === "priority") return options.priorities.map((p) => ({ value: String(p.value), label: priorityName(p) }));
@@ -79,7 +81,7 @@ export default function BulkSelect({ children, options }: { children: React.Reac
     setBusy(true);
     const supabase = createClient();
     // Remember what each project had, for Undo.
-    const { data: before, error: readErr } = await supabase.from("projects").select("id, category_id, folder_id, priority, status, owner, completed_on").in("id", ids);
+    const { data: before, error: readErr } = await supabase.from("projects").select("id, kind, category_id, folder_id, priority, status, owner, completed_on").in("id", ids);
     if (readErr) { setBusy(false); return toast(`Couldn't update: ${friendlyError(readErr)}`); }
     const v = field === "priority" ? Number(value) : value || null;
     let error;
@@ -117,7 +119,7 @@ export default function BulkSelect({ children, options }: { children: React.Reac
             <button type="button" onClick={() => setSelected(allShown ? new Set() : new Set(options.visibleIds))}
               className="rounded-full px-3 py-2 text-sm font-semibold text-moss underline">{allShown ? "None" : "All"}</button>
             <span className="flex-1 text-sm font-semibold" aria-live="polite">{ids.length} selected</span>
-            <button type="button" disabled={!ids.length} onClick={() => { setField("category_id"); setValue(value_("category_id")); setSheet(true); }}
+            <button type="button" disabled={!ids.length} onClick={() => { setField("kind"); setValue(value_("kind")); setSheet(true); }}
               className="btn inline-flex !px-4 !py-2 text-sm disabled:opacity-40">Change…</button>
           </div>
         </div>
@@ -140,6 +142,7 @@ export default function BulkSelect({ children, options }: { children: React.Reac
               <select className="input" value={value} onChange={(e) => setValue(e.target.value)}>
                 {choices(field).map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
               </select>
+              {field === "kind" && value === "improvement" && <span className="mt-1 block text-xs text-muted">Repeating work always stays Upkeep</span>}
             </label>
             <div className="flex gap-3">
               <button type="button" onClick={() => setSheet(false)} disabled={busy} className="btn-quiet min-h-11 flex-1">Cancel</button>
