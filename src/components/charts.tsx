@@ -159,7 +159,7 @@ const perMonth = (v: number) => (v > 0 && v < 1 ? "<$1" : money(Math.round(v)));
 /* Recurring upkeep per month: one thin bar split by task, biggest first. Upkeep isn't
    investment, so it stays in neutral steps and the moss belongs to the invested figure. */
 function UpkeepBar({ upkeep }: { upkeep: UpkeepRunRate }) {
-  const { tasks, monthly, items } = upkeep;
+  const { monthly, items } = upkeep;
   const shade = (k: number) => step(Math.max(14, 44 - Math.round((k / Math.max(1, items.length - 1)) * 30)));
   return (
     <div className="mt-4 max-w-sm">
@@ -172,7 +172,7 @@ function UpkeepBar({ upkeep }: { upkeep: UpkeepRunRate }) {
       </div>
       <div className="mt-1.5 text-xs tabular-nums text-muted">
         {monthly > 0
-          ? `≈ ${money(Math.round(monthly * 12))} a year · ${items.length === tasks ? `${tasks} task${tasks === 1 ? "" : "s"}` : `${items.length} of ${tasks} tasks have a cost`}`
+          ? `≈ ${money(Math.round(monthly * 12))} a year`
           : "Add a cost to a recurring task, or log one, to see it per month"}
       </div>
     </div>
