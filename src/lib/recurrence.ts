@@ -16,6 +16,27 @@ export const isRecurring = (p: { status: string; recurrence_months: number | nul
 export const isUpkeep = (p: { kind?: string | null; status: string; recurrence_months: number | null; recurrence?: unknown }) =>
   p.kind === "upkeep" || isRecurring(p);
 
+/** How many times a year a task repeats, from its pattern (or the older "every N months"). */
+export function timesPerYear(rule: Recurrence | null, months: number | null): number {
+  if (rule) {
+    const n = Math.max(1, rule.interval || 1);
+    if (rule.freq === "daily") return (rule.weekdaysOnly ? 260 : 365) / n;
+    if (rule.freq === "weekly") return (52 * Math.max(1, rule.weekdays?.length ?? 1)) / n;
+    if (rule.freq === "monthly") return 12 / n;
+    return 1 / n;
+  }
+  return months ? 12 / months : 0;
+}
+
+/**
+ * Typical monthly cost of a recurring task: the average logged cost per service, or, before
+ * anything is logged with a cost, the quote or estimate, spread over how often it repeats.
+ */
+export function monthlyCost(task: { recurrence: Recurrence | null; recurrence_months: number | null; quoted_cost: number | null; estimated_cost: number | null }, loggedCosts: number[]) {
+  const per = loggedCosts.length ? loggedCosts.reduce((a, b) => a + b, 0) / loggedCosts.length : Number(task.quoted_cost ?? task.estimated_cost ?? 0);
+  return { monthly: (per * timesPerYear(task.recurrence, task.recurrence_months)) / 12, fromLogs: loggedCosts.length > 0 };
+}
+
 export type DueState = "overdue" | "soon" | "never" | "later";
 
 /**
