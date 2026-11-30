@@ -28,6 +28,8 @@ export type ListProject = {
   blockedBy: string | null;
   /** The folder it is in, shown as a small colored tag. */
   folder?: { name: string; color: string } | null;
+  /** "Upkeep" in the mixed Projects view, so the two types read apart. */
+  kindLabel?: string | null;
 };
 
 const REVEAL = 96; // px of the red Delete button
@@ -139,7 +141,7 @@ export default function ProjectListItem({ p, statuses = [...STATUSES] }: { p: Li
           <div className="truncate font-medium">{p.title}</div>
           <div className="mt-0.5 truncate text-xs text-muted">
             {p.folder && <><span aria-hidden="true" className="mr-1.5 inline-block h-2 w-2 rounded-full align-[0px]" style={{ background: p.folder.color }} />{p.folder.name} · </>}
-            {p.categoryName ?? "Uncategorized"} · {p.owner ?? "Unassigned"}{p.when ? ` · ${p.when}` : ""}
+            {p.kindLabel && <span className="text-ink">{p.kindLabel} · </span>}{p.categoryName ?? "Uncategorized"} · {p.owner ?? "Unassigned"}{p.when ? ` · ${p.when}` : ""}
           </div>
           {(p.due || p.blockedBy) && (
             <div className="mt-1 flex flex-wrap gap-1.5">

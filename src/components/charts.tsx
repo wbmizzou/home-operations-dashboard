@@ -159,7 +159,7 @@ export function SpendChart({ events, total, completed, now }: { events: SpendEve
   if (sorted.length === 0) {
     body = (
       <p className="rounded-lg border border-dashed border-line p-4 text-sm text-muted">
-        The acorn jar is waiting. Add an actual cost and finish date to a completed project and your running total will grow here.
+        The acorn jar is waiting. Add an actual cost and finish date to a completed improvement and your running total will grow here.
       </p>
     );
   } else {
@@ -210,7 +210,7 @@ export function SpendChart({ events, total, completed, now }: { events: SpendEve
     <Link href="/projects?status=Complete" className="card block p-5 transition-colors duration-150 hover:border-[color-mix(in_srgb,var(--ink)_16%,transparent)] md:p-6">
       <div className="text-sm text-muted">Invested in the cottage</div>
       <div className="font-display mt-1 text-5xl leading-none tabular-nums text-moss">{money(total)}</div>
-      <div className="mb-6 mt-2 text-xs text-muted">{completed} completed projects · all-time, counts toward resale value</div>
+      <div className="mb-6 mt-2 text-xs text-muted">{completed} completed improvement{completed === 1 ? "" : "s"} · all-time, counts toward resale value</div>
       {body}
     </Link>
   );

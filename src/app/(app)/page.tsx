@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
-import { isRecurring, nextDueDate } from "@/lib/recurrence";
+import { isRecurring, isUpkeep, nextDueDate } from "@/lib/recurrence";
 import ThemeToggle from "@/components/ThemeToggle";
 import RecurringStrip from "@/components/RecurringStrip";
 import { requireHousehold } from "@/lib/household";
@@ -60,11 +60,12 @@ export default async function Dashboard() {
   const completed = projects.filter((p) => p.status === "Complete");
 
   const serviceLogs = (logs ?? []) as unknown as { cost: number | null; performed_on: string; project_id: string; projects: { title: string } | null }[];
-  // "Invested" is capital improvements only: final costs of completed projects.
-  // Recurring service costs are upkeep (opex) and are tracked on the Upkeep tab instead.
-  const spent = completed.reduce((s, p) => s + Number(p.actual_cost ?? 0), 0);
+  // "Invested" is capital improvements only: final costs of completed improvements.
+  // Upkeep (recurring service and one-time repairs) is maintenance, tracked on the Upkeep tab instead.
+  const improvementsDone = completed.filter((p) => !isUpkeep(p));
+  const spent = improvementsDone.reduce((s, p) => s + Number(p.actual_cost ?? 0), 0);
   const events: SpendEvent[] = [
-    ...completed
+    ...improvementsDone
       .filter((p) => p.completed_on && Number(p.actual_cost) > 0)
       .map((p) => ({ date: p.completed_on!, amount: Number(p.actual_cost), label: p.title })),
   ];
@@ -124,7 +125,7 @@ export default async function Dashboard() {
       )}
 
       <div className="mt-8 space-y-4">
-        <SpendChart now={nowMs()} events={events} total={spent} completed={completed.length} />
+        <SpendChart now={nowMs()} events={events} total={spent} completed={improvementsDone.length} />
         <div className="grid gap-4 lg:grid-cols-[2fr_3fr]">
           <ProgressRing done={completed.length} open={open.length} inMotion={inMotion} />
           <PipelineBar projects={projects} stages={pipelineStages(hh.statuses)} />

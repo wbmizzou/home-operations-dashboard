@@ -18,7 +18,7 @@ import { ChevronRight, Trash2 } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
-type Params = { status?: string; category?: string; priority?: string; owner?: string; open?: string; q?: string; season?: string; sort?: string; mine?: string };
+type Params = { status?: string; category?: string; priority?: string; owner?: string; open?: string; q?: string; season?: string; sort?: string; mine?: string; kind?: string };
 const list = (v?: string) => (v ? v.split(",").map((x) => x.trim()).filter(Boolean) : []);
 const UUID = /^[0-9a-f-]{36}$/i;
 const DUE_SOON_DAYS = 14;
@@ -39,6 +39,10 @@ export default async function Projects({ searchParams }: { searchParams: Promise
   const myName = hh.me;
 
   let query = supabase.from("projects").select("*, categories(name)").is("deleted_at", null);
+
+  // Type view: improvements by default; upkeep (recurring and one-time) or everything on request.
+  const view: "improvement" | "upkeep" | "all" = sp.kind === "upkeep" || sp.kind === "all" ? sp.kind : "improvement";
+  if (view !== "all") query = query.eq("kind", view);
 
   const status = list(sp.status);
   if (status.length) query = query.in("status", status);
@@ -149,6 +153,8 @@ export default async function Projects({ searchParams }: { searchParams: Promise
       blockedBy: p.blocked_by && p.status !== "Complete" ? openBlocker.get(p.blocked_by) ?? null : null,
       // Grouped by folder, the group header already says which folder.
       folder: folder && !byFolder ? { name: folder.name, color: folder.color } : null,
+      // In the mixed view, say which rows are upkeep.
+      kindLabel: view === "all" && p.kind === "upkeep" ? "Upkeep" : null,
     };
   };
 
@@ -173,7 +179,7 @@ export default async function Projects({ searchParams }: { searchParams: Promise
         <div className="min-w-0">
           <h1 className="text-3xl">Projects</h1>
           <p className="text-sm text-muted">
-            {projects.length} {includeCompleted ? "shown" : "open"}
+            {projects.length} {includeCompleted ? "shown" : "open"}{view === "improvement" ? ` improvement${projects.length === 1 ? "" : "s"}` : view === "upkeep" ? " upkeep" : ""}
             {estimate > 0 && <> · est. <b className="text-ink">{money(estimate)}</b></>}
             {spent > 0 && <> · spent <b className="text-ink">{money(spent)}</b></>}
             {term ? ` · “${term}”` : ""}
@@ -185,6 +191,17 @@ export default async function Projects({ searchParams }: { searchParams: Promise
           {projects.length > 0 && <SelectButton />}
         </div>
       </header>
+      <nav aria-label="Type" className="mt-4 grid max-w-sm grid-cols-3 gap-1 rounded-[10px] bg-raised p-1">
+        {([["improvement", "Improvements"], ["upkeep", "Upkeep"], ["all", "All"]] as const).map(([v, label]) => {
+          const next = new URLSearchParams(keep);
+          if (v === "improvement") next.delete("kind"); else next.set("kind", v);
+          const on = view === v;
+          return (
+            <Link key={v} href={`/projects${next.size ? `?${next}` : ""}`} aria-current={on ? "page" : undefined}
+              className={`rounded-md py-1.5 text-center text-sm transition-colors duration-150 ${on ? "bg-surface font-medium text-ink shadow-[0_1px_2px_rgba(31,27,22,0.08)]" : "text-muted hover:text-ink"}`}>{label}</Link>
+          );
+        })}
+      </nav>
       <div className="mt-4"><Suspense><SearchBox /></Suspense></div>
       {showShelf && <FolderShelf folders={shelf} />}
       <Suspense><FilterBar categories={categories ?? []} me={myName} owners={hh.owners} priorities={hh.priorities} statuses={hh.statusNames} /></Suspense>
@@ -220,7 +237,7 @@ export default async function Projects({ searchParams }: { searchParams: Promise
               </Fragment>
             );
           })}
-        {projects.length === 0 && <li className="p-6 text-center text-sm text-muted">Nothing found under these leaves. Try fewer words or clear the filters.</li>}
+        {projects.length === 0 && <li className="p-6 text-center text-sm text-muted">{view === "improvement" && !filtered ? "No open improvements. Upkeep and repairs live under Upkeep." : "Nothing found under these leaves. Try fewer words or clear the filters."}</li>}
       </ul>
 
       <p className="mt-6 text-center text-sm">

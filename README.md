@@ -24,5 +24,8 @@ Anyone can sign up and start their own household. Row-level security limits ever
 Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `CRON_SECRET` (any long random string; Vercel Cron sends it to `/api/keepalive`) as environment variables, then import this repo.
 In Supabase > Authentication > URL Configuration, add the Vercel URL as the Site URL.
 
+## Project types
+Every project is an **Improvement** (one-off work that adds value) or **Upkeep** (maintenance and repairs). Anything that repeats is always Upkeep, enforced in the database. Projects shows improvements by default; Upkeep shows recurring tasks and one-time repairs. Only completed improvements count toward *Invested in the cottage*.
+
 ## Priorities
 P1 Protect the house · P2 Prevent deterioration · P3 Restore the landscape · P4 Improve enjoyment · P5 Longer-term upgrades

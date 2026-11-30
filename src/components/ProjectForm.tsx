@@ -6,7 +6,7 @@ import { softDeleteProject } from "@/lib/projectActions";
 import RecurrenceEditor, { defaultRule } from "@/components/RecurrenceEditor";
 import { approxMonths, ruleFromMonths, type Recurrence } from "@/lib/rrule";
 import { toast } from "@/lib/toast";
-import { DIY_HIRE, SEASONS, STATUSES, type Project } from "@/lib/constants";
+import { DIY_HIRE, KINDS, SEASONS, STATUSES, type Kind, type Project } from "@/lib/constants";
 import { FORM_STATUS_POSITION } from "@/lib/statuses";
 import { friendlyError } from "@/lib/errors";
 import { priorityName, type PriorityLevel } from "@/lib/priorities";
@@ -33,6 +33,8 @@ type Props = {
   folders: Folder[];
   /** The household's statuses, in order. */
   statuses?: string[];
+  /** Type for a new project (e.g. "Add a repair" on the Upkeep tab). */
+  defaultKind?: Kind;
   /** Pre-selected folder for a new project (e.g. "Add a project to this folder"). */
   defaultFolderId?: string | null;
   projects: { id: string; title: string }[];
@@ -43,7 +45,7 @@ function Label({ children }: { children: React.ReactNode }) {
   return <span className="mb-1 block text-sm font-medium text-muted">{children}</span>;
 }
 
-export default function ProjectForm({ categories, folders, statuses = [...STATUSES], defaultFolderId, projects, initial, formId, hideSubmit, owners, defaultOwner, seedDate, priorities }: Props) {
+export default function ProjectForm({ categories, folders, statuses = [...STATUSES], defaultKind = "improvement", defaultFolderId, projects, initial, formId, hideSubmit, owners, defaultOwner, seedDate, priorities }: Props) {
   const router = useRouter();
   const [seasons, setSeasons] = useState<string[]>(initial?.seasons ?? []);
   const [error, setError] = useState<string | null>(null);
@@ -58,6 +60,10 @@ export default function ProjectForm({ categories, folders, statuses = [...STATUS
   // Repeat pattern: existing tasks with only "every N months" start from an equivalent pattern.
   const initialRule = initial?.recurrence ?? (initial?.recurrence_months ? ruleFromMonths(initial.recurrence_months, seedDate ?? initial.target_date ?? new Date().toISOString().slice(0, 10)) : null);
   const [repeats, setRepeats] = useState(!!initialRule);
+  const [kindChoice, setKindChoice] = useState<Kind>(initial?.kind ?? defaultKind);
+  // Repeating work is always upkeep (the database enforces the same rule).
+  const forcedUpkeep = repeats || statusChoice === "Recurring";
+  const kind: Kind = forcedUpkeep ? "upkeep" : kindChoice;
   const [rule, setRule] = useState<Recurrence>(initialRule ?? defaultRule());
   const [formKey, setFormKey] = useState(0); // bumped to reset the form after "Save & add another"
   const editing = !!initial;
@@ -151,6 +157,7 @@ export default function ProjectForm({ categories, folders, statuses = [...STATUS
 
     const values = {
       title: str(f.get("title")),
+      kind,
       category_id,
       folder_id,
       priority,
@@ -179,7 +186,7 @@ export default function ProjectForm({ categories, folders, statuses = [...STATUS
     if (another) {
       // Fresh blank form for the next one.
       toast(`Saved “${values.title}” — ready for the next one`);
-      setSeasons([]); setCatChoice(""); setStatusChoice(status); setFolderChoice(folder_id ?? ""); setPrioChoice(String(priority)); setRepeats(false); setRule(defaultRule()); setFormKey((k) => k + 1); setBusy(false);
+      setSeasons([]); setCatChoice(""); setStatusChoice(status); setFolderChoice(folder_id ?? ""); setPrioChoice(String(priority)); setRepeats(false); setRule(defaultRule()); setKindChoice(kind); setFormKey((k) => k + 1); setBusy(false);
       window.scrollTo({ top: 0, behavior: "smooth" });
       router.refresh();
       return;
@@ -193,7 +200,7 @@ export default function ProjectForm({ categories, folders, statuses = [...STATUS
     if (dirty.current && !window.confirm("Unsaved changes won't be copied. Duplicate the saved version?")) return;
     setBusy(true);
     const copy = {
-      title: `${initial.title} (copy)`, category_id: initial.category_id, folder_id: initial.folder_id ?? null, priority: initial.priority, seasons: initial.seasons,
+      title: `${initial.title} (copy)`, kind: initial.kind, category_id: initial.category_id, folder_id: initial.folder_id ?? null, priority: initial.priority, seasons: initial.seasons,
       diy_hire: initial.diy_hire, owner: initial.owner, status: "Not Started", target_date: null, target_note: initial.target_note,
       next_action: initial.next_action, notes: initial.notes, estimated_cost: initial.estimated_cost, quoted_cost: null, actual_cost: null,
       blocked_by: initial.blocked_by, recurrence_months: initial.recurrence_months, recurrence: initial.recurrence, completed_on: null,
@@ -220,6 +227,22 @@ export default function ProjectForm({ categories, folders, statuses = [...STATUS
         <p role="alert" className="sticky top-16 z-20 rounded-xl border border-berry bg-surface p-3 text-sm text-berry shadow">{error}</p>
       )}
       <label className="block"><Label>Project</Label><input name="title" required defaultValue={initial?.title} autoFocus={!editing} className="input" placeholder="e.g. Fix carport gutter flooding" /></label>
+
+      <div>
+        <Label>Type</Label>
+        <div className="grid grid-cols-2 gap-1 rounded-[10px] bg-raised p-1" role="radiogroup" aria-label="Type">
+          {KINDS.map((k) => {
+            const on = kind === k.value;
+            const locked = forcedUpkeep && k.value === "improvement";
+            return (
+              <button key={k.value} type="button" role="radio" aria-checked={on} disabled={locked}
+                onClick={() => { markDirty(); setKindChoice(k.value); }}
+                className={`rounded-md py-1.5 text-sm transition-colors duration-150 disabled:opacity-40 ${on ? "bg-surface font-medium text-ink shadow-[0_1px_2px_rgba(31,27,22,0.08)]" : "text-muted hover:text-ink"}`}>{k.label}</button>
+            );
+          })}
+        </div>
+        <p className="mt-1 text-xs text-muted">{forcedUpkeep ? "Repeating work is always upkeep" : kind === "upkeep" ? "Maintenance or a repair. Its cost doesn't count toward Invested" : "Adds value to the house. Its final cost counts toward Invested"}</p>
+      </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div>

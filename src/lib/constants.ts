@@ -23,9 +23,17 @@ export const PRIORITIES = [
 export const SEASONS = ["Spring", "Summer", "Fall", "Winter", "Anytime"] as const;
 export const DIY_HIRE = ["DIY", "Hire", "Purchase"] as const;
 
+/** Upkeep = maintenance and repairs (recurring or one-time); improvement = one-off work that adds value. */
+export const KINDS = [
+  { value: "improvement", label: "Improvement" },
+  { value: "upkeep", label: "Upkeep" },
+] as const;
+export type Kind = (typeof KINDS)[number]["value"];
+
 export type Project = {
   id: string;
   title: string;
+  kind: Kind;
   category_id: string | null;
   folder_id?: string | null;
   priority: number;

@@ -12,6 +12,10 @@ export function addMonths(date: string, months: number): string {
 export const isRecurring = (p: { status: string; recurrence_months: number | null; recurrence?: unknown }) =>
   p.status === "Recurring" || !!p.recurrence_months || !!p.recurrence;
 
+/** Upkeep work, recurring or one-time. Repeating work always counts, even before it's tagged. */
+export const isUpkeep = (p: { kind?: string | null; status: string; recurrence_months: number | null; recurrence?: unknown }) =>
+  p.kind === "upkeep" || isRecurring(p);
+
 export type DueState = "overdue" | "soon" | "never" | "later";
 
 /**
