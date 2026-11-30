@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
-import { isRecurring, isUpkeep, nextDueDate } from "@/lib/recurrence";
+import { isRecurring, isUpkeep, monthlyCost, nextDueDate } from "@/lib/recurrence";
 import ThemeToggle from "@/components/ThemeToggle";
 import RecurringStrip from "@/components/RecurringStrip";
 import { requireHousehold } from "@/lib/household";
@@ -103,6 +103,14 @@ export default async function Dashboard() {
   const dueSoon = recurringAll.filter((r) => r.due! <= in30);
   const recurring = dueSoon.length ? dueSoon : recurringAll.slice(0, 1);
 
+  // Recurring upkeep as a monthly figure, task by task (biggest first) for the little bar.
+  const upkeepItems = open.filter(isRecurring).map((p) => {
+    const costs = serviceLogs.filter((l) => l.project_id === p.id && l.cost != null).map((l) => Number(l.cost));
+    return { id: p.id, label: p.title, ...monthlyCost(p, costs) };
+  });
+  const priced = upkeepItems.filter((i) => i.monthly > 0).sort((a, b) => b.monthly - a.monthly);
+  const upkeep = { tasks: upkeepItems.length, monthly: priced.reduce((s, i) => s + i.monthly, 0), items: priced.map(({ id, label, monthly }) => ({ id, label, monthly })) };
+
   const inMotion = open.filter((p) => ["Scheduled", "In Progress"].includes(p.status)).length;
 
   return (
@@ -125,7 +133,7 @@ export default async function Dashboard() {
       )}
 
       <div className="mt-8 space-y-4">
-        <SpendChart now={nowMs()} events={events} total={spent} completed={improvementsDone.length} />
+        <SpendChart now={nowMs()} events={events} total={spent} completed={improvementsDone.length} upkeep={upkeep} />
         <div className="grid gap-4 lg:grid-cols-[2fr_3fr]">
           <ProgressRing done={completed.length} open={open.length} inMotion={inMotion} />
           <PipelineBar projects={projects} stages={pipelineStages(hh.statuses)} />

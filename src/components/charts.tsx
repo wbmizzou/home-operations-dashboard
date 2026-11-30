@@ -152,8 +152,34 @@ export function SeasonHeatmap({ open, levels }: { open: Project[]; levels: Prior
    The line is drawn in a stretched SVG (non-scaling strokes) and the labels and dots are HTML,
    so text stays the same size on a phone and on a wide screen. */
 export type SpendEvent = { date: string; amount: number; label: string };
+export type UpkeepRunRate = { tasks: number; monthly: number; items: { id: string; label: string; monthly: number }[] };
 
-export function SpendChart({ events, total, completed, now }: { events: SpendEvent[]; total: number; completed: number; now: number }) {
+const perMonth = (v: number) => (v > 0 && v < 1 ? "<$1" : money(Math.round(v)));
+
+/* Recurring upkeep per month: one thin bar split by task, biggest first. Upkeep isn't
+   investment, so it stays in neutral steps and the moss belongs to the invested figure. */
+function UpkeepBar({ upkeep }: { upkeep: UpkeepRunRate }) {
+  const { monthly, items } = upkeep;
+  const shade = (k: number) => step(Math.max(14, 44 - Math.round((k / Math.max(1, items.length - 1)) * 30)));
+  return (
+    <div className="mt-4 max-w-sm">
+      <div className="flex items-baseline justify-between gap-3 text-sm">
+        <span className="text-muted">Recurring upkeep</span>
+        {monthly > 0 && <span className="font-medium tabular-nums text-ink">{perMonth(monthly)}<span className="font-normal text-muted"> / month</span></span>}
+      </div>
+      <div className="mt-2 flex h-2 gap-px overflow-hidden rounded-[2px] bg-raised" aria-hidden="true">
+        {items.map((i, k) => <span key={i.id} title={`${i.label} · ${perMonth(i.monthly)} / month`} style={{ flex: i.monthly, background: shade(k) }} />)}
+      </div>
+      <div className="mt-1.5 text-xs tabular-nums text-muted">
+        {monthly > 0
+          ? `≈ ${money(Math.round(monthly * 12))} a year`
+          : "Add a cost to a recurring task, or log one, to see it per month"}
+      </div>
+    </div>
+  );
+}
+
+export function SpendChart({ events, total, completed, now, upkeep }: { events: SpendEvent[]; total: number; completed: number; now: number; upkeep?: UpkeepRunRate }) {
   const sorted = [...events].filter((e) => e.amount > 0).sort((a, b) => a.date.localeCompare(b.date));
   let body: React.ReactNode;
   if (sorted.length === 0) {
@@ -210,7 +236,9 @@ export function SpendChart({ events, total, completed, now }: { events: SpendEve
     <Link href="/projects?status=Complete" className="card block p-5 transition-colors duration-150 hover:border-[color-mix(in_srgb,var(--ink)_16%,transparent)] md:p-6">
       <div className="text-sm text-muted">Invested in the cottage</div>
       <div className="font-display mt-1 text-5xl leading-none tabular-nums text-moss">{money(total)}</div>
-      <div className="mb-6 mt-2 text-xs text-muted">{completed} completed improvement{completed === 1 ? "" : "s"} · all-time, counts toward resale value</div>
+      <div className="mt-2 text-xs text-muted">{completed} completed improvement{completed === 1 ? "" : "s"} · all-time, counts toward resale value</div>
+      {upkeep && upkeep.tasks > 0 && <UpkeepBar upkeep={upkeep} />}
+      <div className="mb-6" />
       {body}
     </Link>
   );
