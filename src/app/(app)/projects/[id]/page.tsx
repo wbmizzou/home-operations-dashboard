@@ -8,6 +8,7 @@ import FolderIcon from "@/components/FolderIcon";
 import ProjectPhotos, { type Photo } from "@/components/ProjectPhotos";
 import { PHOTO_BUCKET, thumbPath } from "@/lib/photos";
 import ServiceLog from "@/components/ServiceLog";
+import ProjectQuotes, { type Quote } from "@/components/ProjectQuotes";
 import { isRecurring } from "@/lib/recurrence";
 import type { Project } from "@/lib/constants";
 
@@ -16,13 +17,14 @@ export default async function EditProject({ params }: { params: Promise<{ id: st
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const supabase = await createClient();
   const hh = await requireHousehold();
-  const [{ data: project }, { data: cats }, { data: others }, { data: logs }, { data: folders }, { data: photoRows }] = await Promise.all([
+  const [{ data: project }, { data: cats }, { data: others }, { data: logs }, { data: folders }, { data: photoRows }, { data: quotes }] = await Promise.all([
     supabase.from("projects").select("*, categories(name)").eq("id", id).is("deleted_at", null).maybeSingle(),
     supabase.from("categories").select("id, name").order("name"),
     supabase.from("projects").select("id, title").is("deleted_at", null).order("title"),
     supabase.from("service_logs").select("id, performed_on, cost, notes").eq("project_id", id).order("performed_on", { ascending: false }),
     supabase.from("folders").select("id, name, color, goal").order("name"),
     supabase.from("project_photos").select("id, path, caption, created_at, created_by").eq("project_id", id).order("created_at"),
+    supabase.from("project_quotes").select("id, contractor, amount, quoted_on, notes, accepted").eq("project_id", id).order("created_at"),
   ]);
   if (!project) notFound();
   const p = project as Project;
@@ -58,6 +60,7 @@ export default async function EditProject({ params }: { params: Promise<{ id: st
       )}
       <ProjectPhotos projectId={p.id} householdId={hh.household.id} photos={photos} />
       {isRecurring(p) && p.status !== "Complete" && <ServiceLog projectId={p.id} months={p.recurrence_months} logs={logs ?? []} target={p.target_date} rule={p.recurrence} />}
+      <ProjectQuotes projectId={p.id} quotes={(quotes ?? []) as Quote[]} />
       <ProjectForm formId="project-form" hideSubmit statuses={hh.statusNames} owners={hh.owners} priorities={hh.priorities} seedDate={logs?.[0]?.performed_on ?? (p as Project & { created_at?: string }).created_at?.slice(0, 10) ?? null} categories={cats ?? []} folders={folders ?? []} projects={others ?? []} initial={p} />
     </>
   );
