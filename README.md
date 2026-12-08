@@ -28,7 +28,7 @@ In Supabase > Authentication > URL Configuration, add the Vercel URL as the Site
 Every project is an **Improvement** (one-off work that adds value) or **Upkeep** (maintenance and repairs). Anything that repeats is always Upkeep, enforced in the database. Projects shows improvements by default; Upkeep shows recurring tasks and one-time repairs. Only completed improvements count toward *Invested in the cottage*.
 
 ## Quotes
-Each project has a **Quotes** card for comparing contractor bids (contractor, amount, date, notes). The lowest is flagged, and accepting one copies its amount into the project's *Quoted $*. One accepted quote per project.
+Each project has a **Quotes** card for comparing contractor bids (contractor, amount, date, notes). The lowest is flagged, and accepting one copies its amount into the project's *Quoted $*. One accepted quote per project. Each quote can carry one document (PDF, JPEG or PNG, up to 10 MB), stored in the private `quote-files` bucket.
 
 ## Priorities
 P1 Protect the house · P2 Prevent deterioration · P3 Restore the landscape · P4 Improve enjoyment · P5 Longer-term upgrades
