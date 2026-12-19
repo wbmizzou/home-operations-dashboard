@@ -7,7 +7,8 @@ import { createClient } from "@/lib/supabase/client";
 import { toast } from "@/lib/toast";
 import ThemeToggle from "@/components/ThemeToggle";
 import MfaCard from "@/components/MfaCard";
-import type { Household, Member } from "@/lib/household";
+import type { Home, Household, Member } from "@/lib/household";
+import { Check } from "lucide-react";
 import { friendlyError } from "@/lib/errors";
 
 export type Activity = { id: number; actor_name: string | null; action: string; detail: string | null; at: string };
@@ -20,8 +21,8 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
 const pretty = (code: string) => (code.length === 12 ? code.match(/.{4}/g)!.join("-") : code);
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
-export default function SettingsPanel({ household, members, myUserId, isOwner, email, activity, inviteExpired, children }:
-  { household: Household; members: Member[]; myUserId: string; isOwner: boolean; email: string; activity: Activity[]; inviteExpired: boolean; children?: React.ReactNode }) {
+export default function SettingsPanel({ household, homes, members, myUserId, isOwner, email, activity, inviteExpired, children }:
+  { household: Household; homes: Home[]; members: Member[]; myUserId: string; isOwner: boolean; email: string; activity: Activity[]; inviteExpired: boolean; children?: React.ReactNode }) {
   const router = useRouter();
   const me = members.find((m) => m.user_id === myUserId);
   const [homeName, setHomeName] = useState(household.name);
@@ -46,7 +47,7 @@ export default function SettingsPanel({ household, members, myUserId, isOwner, e
   }
   async function saveMe(e: React.FormEvent) {
     e.preventDefault();
-    const { error } = await supabase.from("household_members").update({ display_name: myName.trim() }).eq("user_id", myUserId);
+    const { error } = await supabase.from("household_members").update({ display_name: myName.trim() }).eq("user_id", myUserId).eq("household_id", household.id);
     if (error) return toast(`Couldn't save: ${friendlyError(error)}`);
     toast("Your name saved — existing projects keep their old owner name until edited"); router.refresh();
   }
@@ -74,6 +75,20 @@ export default function SettingsPanel({ household, members, myUserId, isOwner, e
     await supabase.auth.signOut();
     router.replace("/login"); router.refresh();
   }
+  async function switchTo(h: Home) {
+    const { error } = await supabase.rpc("switch_household", { p_household_id: h.id });
+    if (error) return toast(`Couldn't switch: ${friendlyError(error)}`);
+    toast(`Switched to ${h.name}`); router.push("/"); router.refresh();
+  }
+  async function leave() {
+    const warning = lastOne
+      ? `You're the only member of ${household.name}, so leaving permanently deletes it and every project, quote, photo and service log in it. Leave and delete ${household.name}?`
+      : `Leave ${household.name}? You'll lose access to its projects; the other members keep them.`;
+    if (!window.confirm(warning)) return;
+    const { error } = await supabase.rpc("leave_household");
+    if (error) return toast(`Couldn't leave: ${friendlyError(error)}`);
+    toast(`You left ${household.name}`); router.push("/"); router.refresh();
+  }
   async function deleteAccount() {
     setBusy(true);
     const { error } = await supabase.rpc("delete_my_account");
@@ -83,6 +98,7 @@ export default function SettingsPanel({ household, members, myUserId, isOwner, e
   }
 
   const lastOne = members.length === 1;
+  const others = homes.filter((h) => !h.active);
   return (
     <div className="mt-6 space-y-4">
       <Card title="Household">
@@ -104,6 +120,24 @@ export default function SettingsPanel({ household, members, myUserId, isOwner, e
               </li>
             ))}
           </ul>
+        </div>
+      </Card>
+
+      <Card title="Your properties">
+        <p className="text-sm text-muted">Each property has its own projects, upkeep, members and settings. Switch any time from the property name at the top.</p>
+        <ul className="divide-y divide-line rounded-xl border border-line text-sm">
+          {homes.map((h) => (
+            <li key={h.id} className="flex items-center justify-between gap-3 px-3 py-2.5">
+              <span className="min-w-0 truncate">{h.name}<span className="text-muted">{h.role === "owner" ? " · owner" : ""}</span></span>
+              {h.active
+                ? <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-moss"><Check size={14} aria-hidden />Viewing</span>
+                : <button type="button" onClick={() => switchTo(h)} className="shrink-0 text-xs text-muted underline">Switch</button>}
+            </li>
+          ))}
+        </ul>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Link href="/properties/new" className="btn-quiet">Add a property</Link>
+          {others.length > 0 && <button type="button" onClick={leave} className="text-sm text-berry underline">Leave {household.name}</button>}
         </div>
       </Card>
 
@@ -160,9 +194,11 @@ export default function SettingsPanel({ household, members, myUserId, isOwner, e
 
       <Card title="Delete my account">
         <p className="text-sm text-muted">
-          {lastOne
-            ? "You're the only member, so this also permanently deletes this household and every project, category and service log in it."
-            : `You'll leave this household; its projects stay with the other members.${isOwner ? " The longest-standing member becomes the owner." : ""}`} This can&apos;t be undone.
+          {homes.length > 1
+            ? `You'll leave all ${homes.length} of your properties. Any property where you're the only member is permanently deleted with everything in it; the others stay with their members.`
+            : lastOne
+              ? "You're the only member, so this also permanently deletes this household and every project, category and service log in it."
+              : `You'll leave this household; its projects stay with the other members.${isOwner ? " The longest-standing member becomes the owner." : ""}`} This can&apos;t be undone.
         </p>
         <label className="block"><span className="mb-1 block text-sm text-muted">Type DELETE to confirm</span>
           <input className="input" value={confirmDelete} onChange={(e) => setConfirmDelete(e.target.value)} autoCapitalize="characters" /></label>

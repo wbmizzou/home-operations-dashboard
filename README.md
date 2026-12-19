@@ -24,6 +24,9 @@ Anyone can sign up and start their own household. Row-level security limits ever
 Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `CRON_SECRET` (any long random string; Vercel Cron sends it to `/api/keepalive`) as environment variables, then import this repo.
 In Supabase > Authentication > URL Configuration, add the Vercel URL as the Site URL.
 
+## Multiple properties
+One account can belong to several properties (a main house, a vacation home, a rental). Each property is its own household with its own members, invite code, categories, statuses and priorities. Tap the property name (dashboard header, or the sidebar on desktop) to switch, or add another under **Add a property**. The database keeps one *active* property per person, and every row-level rule shows only that one. You can leave a property while you belong to another; the last member leaving deletes it.
+
 ## Project types
 Every project is an **Improvement** (one-off work that adds value) or **Upkeep** (maintenance and repairs). Anything that repeats is always Upkeep, enforced in the database. Projects shows improvements by default; Upkeep shows recurring tasks and one-time repairs. Only completed improvements count toward *Invested in the cottage*.
 

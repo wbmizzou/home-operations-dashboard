@@ -7,8 +7,10 @@ import { BUILTIN_STATUSES, type StatusDef } from "@/lib/statuses";
 export type { PriorityLevel } from "@/lib/priorities";
 
 export type Household = { id: string; name: string; hero: "cottage" | "hollow"; invite_code: string; invite_expires_at: string };
+/** A property you belong to, for the switcher. */
+export type Home = { id: string; name: string; hero: Household["hero"]; role: "owner" | "member"; active: boolean };
 export type Member = { user_id: string; display_name: string; role: "owner" | "member" };
-export type HouseholdContext = { household: Household; members: Member[]; me: string | null; myUserId: string | null; isOwner: boolean; owners: string[]; priorities: PriorityLevel[]; statuses: StatusDef[]; statusNames: string[] };
+export type HouseholdContext = { household: Household; homes: Home[]; members: Member[]; me: string | null; myUserId: string | null; isOwner: boolean; owners: string[]; priorities: PriorityLevel[]; statuses: StatusDef[]; statusNames: string[] };
 
 /**
  * The signed-in person's household, members and owner choices (cached per request).
@@ -24,13 +26,14 @@ export const getHousehold = cache(async (): Promise<HouseholdContext | null> => 
   }
   if (!household) return null;
 
-  const [{ data: members }, { data: me }, { data: used }, { data: auth }, { data: levels }, { data: statusRows }] = await Promise.all([
+  const [{ data: members }, { data: me }, { data: used }, { data: auth }, { data: levels }, { data: statusRows }, { data: homeRows }] = await Promise.all([
     supabase.from("household_members").select("user_id, display_name, role").order("joined_at"),
     supabase.rpc("current_owner"),
     supabase.from("projects").select("owner").not("owner", "is", null),
     supabase.auth.getUser(),
     supabase.from("priority_levels").select("level, label, focus").order("level"),
     supabase.from("statuses").select("name, position, builtin").order("position").order("name"),
+    supabase.rpc("my_households"),
   ]);
   const myUserId = auth.user?.id ?? null;
   const isOwner = (members ?? []).some((m) => m.user_id === myUserId && m.role === "owner");
@@ -44,7 +47,10 @@ export const getHousehold = cache(async (): Promise<HouseholdContext | null> => 
     : PRIORITIES.map((p) => ({ value: p.value, label: p.label, focus: p.focus }));
   // The household's statuses in lifecycle order (the built-ins if none are set up yet).
   const statuses = (statusRows?.length ? statusRows : BUILTIN_STATUSES) as StatusDef[];
-  return { household: household as Household, members: (members ?? []) as Member[], me: (me as string | null) ?? null, myUserId, isOwner, owners, priorities,
+  // Every property this person belongs to; at least the active one, even if the list failed to load.
+  const homes = ((homeRows as Home[] | null)?.length ? homeRows as Home[]
+    : [{ id: household.id, name: household.name, hero: household.hero, role: isOwner ? "owner" : "member", active: true }]) as Home[];
+  return { household: household as Household, homes, members: (members ?? []) as Member[], me: (me as string | null) ?? null, myUserId, isOwner, owners, priorities,
     statuses, statusNames: statuses.map((s) => s.name) };
 });
 

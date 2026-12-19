@@ -23,7 +23,7 @@ export default async function Settings() {
   return (
     <>
       <h1 className="text-3xl">Settings</h1>
-      <SettingsPanel household={hh.household} members={hh.members} myUserId={user?.id ?? ""} isOwner={hh.isOwner}
+      <SettingsPanel household={hh.household} homes={hh.homes} members={hh.members} myUserId={user?.id ?? ""} isOwner={hh.isOwner}
         email={user?.email ?? ""} activity={(activity ?? []) as Activity[]}
         inviteExpired={new Date(hh.household.invite_expires_at).getTime() <= nowMs()}>
         <CategoryEditor categories={categories} isOwner={hh.isOwner} />
