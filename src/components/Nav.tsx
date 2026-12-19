@@ -4,6 +4,8 @@ import { usePathname } from "next/navigation";
 import { Hammer, House, Plus, Repeat, Settings, type LucideIcon } from "lucide-react";
 import ThemeToggle from "@/components/ThemeToggle";
 import { AcornMark } from "@/components/Whimsy";
+import HomeSwitcher from "@/components/HomeSwitcher";
+import type { Home } from "@/lib/household";
 
 const ITEMS: { href: string; label: string; icon: LucideIcon; mobile: boolean }[] = [
   { href: "/", label: "Dashboard", icon: House, mobile: true },
@@ -15,7 +17,7 @@ const ITEMS: { href: string; label: string; icon: LucideIcon; mobile: boolean }[
 // Pages where the floating "add project" button appears on phones.
 const FAB_PAGES = ["/", "/projects", "/upkeep"];
 
-export default function Nav({ householdName }: { householdName: string }) {
+export default function Nav({ householdName, homes }: { householdName: string; homes: Home[] }) {
   const path = usePathname();
   const active = (href: string) => (href === "/" ? path === "/" : path === href || (href === "/projects" && path.startsWith("/projects") && path !== "/projects/new"));
   return (
@@ -24,7 +26,7 @@ export default function Nav({ householdName }: { householdName: string }) {
       <aside className="fixed inset-y-0 left-0 hidden w-60 flex-col border-r border-line bg-surface px-3 pb-4 pt-5 md:flex">
         <div className="mb-6 flex items-start gap-2 px-3 text-moss">
           <span className="mt-0.5 shrink-0"><AcornMark size={20} /></span>
-          <span className="font-display text-lg leading-tight text-ink">{householdName}</span>
+          <HomeSwitcher homes={homes} className="min-w-0"><span className="font-display text-lg leading-tight text-ink">{householdName}</span></HomeSwitcher>
         </div>
         <nav className="flex flex-col gap-0.5">
           {ITEMS.map(({ href, label, icon: Icon }) => {

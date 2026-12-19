@@ -1,4 +1,5 @@
 import Link from "next/link";
+import HomeSwitcher from "@/components/HomeSwitcher";
 import { Plus } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { isRecurring, isUpkeep, monthlyCost, nextDueDate } from "@/lib/recurrence";
@@ -121,7 +122,7 @@ export default async function Dashboard() {
         <div className="relative flex items-start justify-between gap-4 p-5 pb-32 md:p-6 md:pb-28 lg:pb-40 xl:pb-56">
           <div>
             <p className="text-sm" style={{ color: "var(--bark)" }}>{GREETING[season]}</p>
-            <h1 className="font-display mt-1 text-3xl leading-tight md:text-4xl" style={{ color: "var(--ink)" }}>{hh.household.name}</h1>
+            <HomeSwitcher homes={hh.homes} className="mt-1"><h1 className="font-display text-3xl leading-tight md:text-4xl" style={{ color: "var(--ink)" }}>{hh.household.name}</h1></HomeSwitcher>
           </div>
           <Link href="/projects/new" className="btn hidden md:inline-flex"><Plus size={18} strokeWidth={1.75} aria-hidden />Add project</Link>
           <ThemeToggle className="md:hidden" />
