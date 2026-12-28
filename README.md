@@ -22,6 +22,11 @@ Anyone can sign up and start their own household. Row-level security limits ever
 
 ## Vercel
 Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `CRON_SECRET` (any long random string; Vercel Cron sends it to `/api/keepalive`) as environment variables, then import this repo.
+
+Also set `SUPABASE_SECRET_KEY` (Supabase → Project Settings → API Keys → a *secret* key), for Production only and marked Sensitive. It bypasses row-level security, so never give it a `NEXT_PUBLIC_` name.
+
+**Daily clean-up:** `/api/keepalive` permanently removes projects that sat in Recently deleted for 30 days, then any stored photo or quote document that nothing points to any more (from deleted projects, properties and accounts, or failed uploads). Files are left alone for their first day. It needs both `CRON_SECRET` and `SUPABASE_SECRET_KEY`; without them it only keeps the database awake.
+
 In Supabase > Authentication > URL Configuration, add the Vercel URL as the Site URL.
 
 ## Multiple properties
