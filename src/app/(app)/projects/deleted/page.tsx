@@ -2,15 +2,16 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import DeletedList from "@/components/DeletedList";
 import { daysLeft } from "@/lib/dates";
-import { requireHousehold } from "@/lib/household";
+import { loadWithHousehold } from "@/lib/household";
 
 export const dynamic = "force-dynamic";
 
 export default async function RecentlyDeleted() {
-  const { isOwner } = await requireHousehold();
   const supabase = await createClient();
-  await supabase.rpc("purge_deleted_projects"); // clear out anything past 30 days
-  const { data } = await supabase.from("projects").select("id, title, deleted_at").not("deleted_at", "is", null).order("deleted_at", { ascending: false });
+  const [{ isOwner }, { data }] = await loadWithHousehold(async () => {
+    await supabase.rpc("purge_deleted_projects"); // clear out anything past 30 days
+    return supabase.from("projects").select("id, title, deleted_at").not("deleted_at", "is", null).order("deleted_at", { ascending: false });
+  });
   return (
     <>
       <Link href="/projects" className="text-sm text-muted">← All projects</Link>

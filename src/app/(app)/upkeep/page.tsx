@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
-import { requireHousehold } from "@/lib/household";
+import { loadWithHousehold } from "@/lib/household";
 import { dueInfo, isRecurring, isUpkeep } from "@/lib/recurrence";
 import { isoDate } from "@/lib/dates";
 import { describe, type Recurrence } from "@/lib/rrule";
@@ -11,8 +11,7 @@ const ORDER = { overdue: 0, soon: 1, never: 2, later: 3 } as const;
 
 export default async function Upkeep() {
   const supabase = await createClient();
-  const hh = await requireHousehold();
-  const [{ data: rows }, { data: logs }, { data: categories }, { data: done }] = await Promise.all([
+  const [hh, [{ data: rows }, { data: logs }, { data: categories }, { data: done }]] = await loadWithHousehold(() => Promise.all([
     supabase.from("projects").select("id, title, kind, status, recurrence_months, recurrence, target_date, target_note, priority, created_at, categories(name)").is("deleted_at", null).neq("status", "Complete"),
     supabase.from("service_logs").select("id, project_id, performed_on, cost, notes, projects!inner(title, deleted_at)")
       .is("projects.deleted_at", null).order("performed_on", { ascending: false }),
@@ -20,7 +19,7 @@ export default async function Upkeep() {
     // Finished one-time upkeep, for History (recurring work is already there through its service logs).
     supabase.from("projects").select("id, title, completed_on, actual_cost, recurrence, recurrence_months").is("deleted_at", null)
       .eq("kind", "upkeep").eq("status", "Complete").not("completed_on", "is", null),
-  ]);
+  ]));
 
   const serviceHistory = ((logs ?? []) as unknown as { id: string; project_id: string; performed_on: string; cost: number | null; notes: string | null; projects: { title: string } }[])
     .map((l): HistoryEntry => ({ id: l.id, projectId: l.project_id, title: l.projects.title, date: l.performed_on, cost: l.cost != null ? Number(l.cost) : null, notes: l.notes }));

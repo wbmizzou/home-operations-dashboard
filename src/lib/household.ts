@@ -10,7 +10,9 @@ export type Household = { id: string; name: string; hero: "cottage" | "hollow"; 
 /** A property you belong to, for the switcher. */
 export type Home = { id: string; name: string; hero: Household["hero"]; role: "owner" | "member"; active: boolean };
 export type Member = { user_id: string; display_name: string; role: "owner" | "member" };
-export type HouseholdContext = { household: Household; homes: Home[]; members: Member[]; me: string | null; myUserId: string | null; isOwner: boolean; owners: string[]; priorities: PriorityLevel[]; statuses: StatusDef[]; statusNames: string[] };
+export type HouseholdContext = { household: Household; homes: Home[]; members: Member[]; me: string | null; myUserId: string | null; isOwner: boolean; owners: string[]; priorities: PriorityLevel[]; statuses: StatusDef[]; statusNames: string[];
+  /** An email invite was claimed during this request, so anything queried alongside may have come back empty. */
+  justJoined: boolean };
 
 /**
  * The signed-in person's household, members and owner choices (cached per request).
@@ -18,24 +20,29 @@ export type HouseholdContext = { household: Household; homes: Home[]; members: M
  */
 export const getHousehold = cache(async (): Promise<HouseholdContext | null> => {
   const supabase = await createClient();
-  const load = () => supabase.from("households").select("id, name, hero, invite_code, invite_expires_at").maybeSingle();
-  let { data: household } = await load();
-  if (!household) {
-    const { data: claimed } = await supabase.rpc("claim_email_invite");
-    if (claimed) ({ data: household } = await load());
-  }
-  if (!household) return null;
-
-  const [{ data: members }, { data: me }, { data: used }, { data: auth }, { data: levels }, { data: statusRows }, { data: homeRows }] = await Promise.all([
+  // Everything at once: each query stands alone, and they're simply empty without a household.
+  const load = () => Promise.all([
+    supabase.from("households").select("id, name, hero, invite_code, invite_expires_at").maybeSingle(),
     supabase.from("household_members").select("user_id, display_name, role").order("joined_at"),
     supabase.rpc("current_owner"),
     supabase.from("projects").select("owner").not("owner", "is", null),
-    supabase.auth.getUser(),
+    supabase.auth.getClaims(),
     supabase.from("priority_levels").select("level, label, focus").order("level"),
     supabase.from("statuses").select("name, position, builtin").order("position").order("name"),
     supabase.rpc("my_households"),
   ]);
-  const myUserId = auth.user?.id ?? null;
+  let loaded = await load();
+  let justJoined = false;
+  // Couldn't reach the database: that's an error page, not "you have no household yet".
+  if (loaded[0].error) throw new Error(`Couldn't load the household: ${loaded[0].error.message}`);
+  if (!loaded[0].data) {
+    const { data: claimed } = await supabase.rpc("claim_email_invite");
+    if (claimed) { loaded = await load(); justJoined = true; }
+  }
+  const [{ data: household }, { data: members }, { data: me }, { data: used }, { data: auth }, { data: levels }, { data: statusRows }, { data: homeRows }] = loaded;
+  if (!household) return null;
+
+  const myUserId = auth?.claims.sub ?? null;
   const isOwner = (members ?? []).some((m) => m.user_id === myUserId && m.role === "owner");
   const names = (members ?? []).map((m) => m.display_name);
   const usedOwners = [...new Set((used ?? []).map((r) => r.owner as string))];
@@ -51,7 +58,7 @@ export const getHousehold = cache(async (): Promise<HouseholdContext | null> => 
   const homes = ((homeRows as Home[] | null)?.length ? homeRows as Home[]
     : [{ id: household.id, name: household.name, hero: household.hero, role: isOwner ? "owner" : "member", active: true }]) as Home[];
   return { household: household as Household, homes, members: (members ?? []) as Member[], me: (me as string | null) ?? null, myUserId, isOwner, owners, priorities,
-    statuses, statusNames: statuses.map((s) => s.name) };
+    statuses, statusNames: statuses.map((s) => s.name), justJoined };
 });
 
 /**
@@ -63,4 +70,13 @@ export async function requireHousehold(): Promise<HouseholdContext> {
   const hh = await getHousehold();
   if (!hh) redirect("/welcome");
   return hh;
+}
+
+/**
+ * The household plus a page's own data, fetched side by side instead of one after the other.
+ * `load` must not depend on the household; row-level security already limits it to the active one.
+ */
+export async function loadWithHousehold<T>(load: () => Promise<T>): Promise<[HouseholdContext, T]> {
+  const [hh, data] = await Promise.all([requireHousehold(), load()]);
+  return [hh, hh.justJoined ? await load() : data];
 }
