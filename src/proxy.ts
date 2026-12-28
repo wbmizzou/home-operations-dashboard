@@ -67,7 +67,10 @@ export async function proxy(request: NextRequest) {
     },
   );
 
-  const { data } = await supabase.auth.getUser();
+  // Checks the session token's signature here instead of asking Supabase on every request (it still
+  // asks if the project signs tokens with a shared secret). The database checks every query itself.
+  const { data } = await supabase.auth.getClaims();
+  const signedIn = !!data?.claims;
   const path = request.nextUrl.pathname;
   const isPublic = PUBLIC_PATHS.some((p) => under(path, p));
   const isAuthPage = AUTH_PAGES.some((p) => under(path, p));
@@ -78,13 +81,13 @@ export async function proxy(request: NextRequest) {
     return r;
   };
 
-  if (!data.user && !isPublic) {
+  if (!signedIn && !isPublic) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     return redirect(url);
   }
 
-  if (data.user) {
+  if (signedIn) {
     // Two-step sign-in is on but this session only used a password: finish it on the login page.
     const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
     const needsCode = aal?.nextLevel === "aal2" && aal.currentLevel !== "aal2";

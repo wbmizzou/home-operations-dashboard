@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { isRecurring, isUpkeep, monthlyCost, nextDueDate } from "@/lib/recurrence";
 import ThemeToggle from "@/components/ThemeToggle";
 import RecurringStrip from "@/components/RecurringStrip";
-import { requireHousehold } from "@/lib/household";
+import { loadWithHousehold } from "@/lib/household";
 import { pipelineStages } from "@/lib/statuses";
 import { currentSeason, type Project } from "@/lib/constants";
 import { Footer, HeroScene } from "@/components/Whimsy";
@@ -51,11 +51,10 @@ function ProjectRow({ p }: { p: Project }) {
 
 export default async function Dashboard() {
   const supabase = await createClient();
-  const hh = await requireHousehold();
-  const [{ data: rows }, { data: logs }] = await Promise.all([
+  const [hh, [{ data: rows }, { data: logs }]] = await loadWithHousehold(() => Promise.all([
     supabase.from("projects").select("*, categories(name)").is("deleted_at", null),
     supabase.from("service_logs").select("cost, performed_on, project_id, projects!inner(title, deleted_at)").is("projects.deleted_at", null),
-  ]);
+  ]));
   const projects = (rows ?? []) as Project[];
   const open = projects.filter((p) => p.status !== "Complete");
   const completed = projects.filter((p) => p.status === "Complete");

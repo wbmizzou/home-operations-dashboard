@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { requireHousehold } from "@/lib/household";
+import { loadWithHousehold } from "@/lib/household";
 import ProjectListItem, { type ListProject } from "@/components/ProjectListItem";
 import FolderIcon from "@/components/FolderIcon";
 import FolderActions from "@/components/FolderActions";
@@ -20,26 +20,22 @@ export default async function FolderPage({ params }: { params: Promise<{ id: str
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const supabase = await createClient();
-  const hh = await requireHousehold();
-  const [{ data: folder }, { data: rows }] = await Promise.all([
+  const [hh, [{ data: folder }, { data: rows }]] = await loadWithHousehold(() => Promise.all([
     supabase.from("folders").select("id, name, color, goal").eq("id", id).maybeSingle(),
-    supabase.from("projects").select("*, categories(name)").eq("folder_id", id).is("deleted_at", null),
-  ]);
+    // With each project's latest service date, for the due tags.
+    supabase.from("projects").select("*, categories(name), service_logs(performed_on)").eq("folder_id", id).is("deleted_at", null)
+      .order("performed_on", { referencedTable: "service_logs", ascending: false }).limit(1, { referencedTable: "service_logs" }),
+  ]));
   if (!folder) notFound();
   const f = folder as Folder;
 
   const rank = statusRanker(hh.statuses);
-  const projects = ((rows ?? []) as Project[]).sort((a, b) => rank(a.status) - rank(b.status) || a.priority - b.priority || a.title.localeCompare(b.title));
+  const projects = ((rows ?? []) as (Project & { service_logs: { performed_on: string }[] })[]).sort((a, b) => rank(a.status) - rank(b.status) || a.priority - b.priority || a.title.localeCompare(b.title));
   const open = projects.filter((p) => p.status !== "Complete");
   const done = projects.filter((p) => p.status === "Complete");
 
   // Due tags, as on the Projects list.
-  const recurringIds = open.filter((p) => isRecurring(p)).map((p) => p.id);
-  const { data: logs } = recurringIds.length
-    ? await supabase.from("service_logs").select("project_id, performed_on").in("project_id", recurringIds)
-    : { data: [] as { project_id: string; performed_on: string }[] };
-  const lastService = new Map<string, string>();
-  for (const l of logs ?? []) if (!lastService.get(l.project_id) || l.performed_on > lastService.get(l.project_id)!) lastService.set(l.project_id, l.performed_on);
+  const lastService = new Map(projects.map((p) => [p.id, p.service_logs[0]?.performed_on]));
   const today = isoDate();
   const soon = isoDate(DUE_SOON_DAYS);
   const dueFor = (p: Project): ListProject["due"] => {

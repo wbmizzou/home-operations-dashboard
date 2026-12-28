@@ -8,7 +8,7 @@ import FolderIcon from "@/components/FolderIcon";
 import BulkSelect, { SelectButton } from "@/components/BulkSelect";
 import type { Folder } from "@/lib/folders";
 import { createClient } from "@/lib/supabase/server";
-import { requireHousehold } from "@/lib/household";
+import { loadWithHousehold, type HouseholdContext } from "@/lib/household";
 import { isRecurring, nextDueDate } from "@/lib/recurrence";
 import { isoDate } from "@/lib/dates";
 import { money, type Project } from "@/lib/constants";
@@ -27,77 +27,87 @@ export default async function Projects({ searchParams }: { searchParams: Promise
   const sp = await searchParams;
   const supabase = await createClient();
 
-  const hh = await requireHousehold();
-  const [{ data: categories }, { count: deletedCount }, { data: folderRows }, { data: filed }] = await Promise.all([
+  // Type view: improvements by default; upkeep (recurring and one-time) or everything on request.
+  const view: "improvement" | "upkeep" | "all" = sp.kind === "upkeep" || sp.kind === "all" ? sp.kind : "improvement";
+  const status = list(sp.status);
+  // Default view = projects that aren't finished. `open=0` shows everything, and
+  // asking for Complete explicitly (e.g. the dashboard) also shows completed ones.
+  const includeCompleted = sp.open === "0" || status.includes("Complete");
+  const cats = list(sp.category);
+  const seasons = list(sp.season).filter((s) => ["Spring", "Summer", "Fall", "Winter"].includes(s));
+  const term = sp.q?.replace(/[,()"\\%_*]/g, " ").trim();
+
+  // The filters that are checked against the household's own priorities, people, categories and folders.
+  type Named = { id: string; name: string }[];
+  const householdFilters = (hh: HouseholdContext, categories: Named, folders: Named) => ({
+    priorities: list(sp.priority).map(Number).filter((n) => hh.priorities.some((l) => l.value === n)),
+    owners: list(sp.owner).filter((o) => o === "none" || hh.owners.includes(o)),
+    // "Mine" = the signed-in person's projects plus Joint ones.
+    mine: sp.mine === "1" && hh.me ? [hh.me, "Joint"] : [],
+    // Search also matches category and folder names.
+    termCats: term ? categories.filter((c) => c.name.toLowerCase().includes(term.toLowerCase())).map((c) => c.id) : [],
+    termFolders: term ? folders.filter((f) => f.name.toLowerCase().includes(term.toLowerCase())).map((f) => f.id) : [],
+  });
+  type HouseholdFilters = ReturnType<typeof householdFilters>;
+  const NO_FILTERS: HouseholdFilters = { priorities: [], owners: [], mine: [], termCats: [], termFolders: [] };
+
+  const listProjects = async ({ priorities, owners, mine, termCats, termFolders }: HouseholdFilters) => {
+    // With each project's latest service date, for the due tags.
+    let query = supabase.from("projects").select("*, categories(name), service_logs(performed_on)").is("deleted_at", null)
+      .order("performed_on", { referencedTable: "service_logs", ascending: false }).limit(1, { referencedTable: "service_logs" });
+    if (view !== "all") query = query.eq("kind", view);
+    if (status.length) query = query.in("status", status);
+    if (!includeCompleted) query = query.neq("status", "Complete");
+    if (priorities.length) query = query.in("priority", priorities);
+    if (cats.length) {
+      const catIds = cats.filter((c) => UUID.test(c));
+      const parts = [catIds.length ? `category_id.in.(${catIds.join(",")})` : "", cats.includes("none") ? "category_id.is.null" : ""].filter(Boolean);
+      if (parts.length) query = query.or(parts.join(","));
+    }
+    if (owners.length) {
+      const named = owners.filter((o) => o !== "none");
+      // Owner names are free text (display names), so quote each one for PostgREST's filter syntax.
+      const quoted = named.map((o) => `"${o.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`);
+      const parts = [named.length ? `owner.in.(${quoted.join(",")})` : "", owners.includes("none") ? "owner.is.null" : ""].filter(Boolean);
+      query = query.or(parts.join(","));
+    }
+    if (mine.length) query = query.in("owner", mine);
+    if (seasons.length) query = query.overlaps("seasons", [...seasons, "Anytime"]);
+    if (term) {
+      const fields = ["title", "notes", "next_action", "target_note"].map((f) => `${f}.ilike."%${term}%"`);
+      if (termCats.length) fields.push(`category_id.in.(${termCats.join(",")})`);
+      if (termFolders.length) fields.push(`folder_id.in.(${termFolders.join(",")})`);
+      query = query.or(fields.join(","));
+    }
+    switch (sp.sort) {
+      case "target": query = query.order("target_date", { ascending: true, nullsFirst: false }).order("priority").order("title"); break;
+      case "newest": query = query.order("created_at", { ascending: false }); break;
+      case "updated": query = query.order("updated_at", { ascending: false }); break;
+      case "name": query = query.order("title"); break;
+      default: query = query.order("priority").order("title"); // "priority", and the base order for "status"
+    }
+    return query;
+  };
+
+  // Only a priority, owner, "mine" or search filter has to wait for the household first.
+  const needsHousehold = !!(sp.priority || sp.owner || sp.mine || term);
+  const [hh, [{ data: categories }, { count: deletedCount }, { data: folderRows }, { data: filed }, { data: unfinished }, early]] = await loadWithHousehold(() => Promise.all([
     supabase.from("categories").select("id, name").order("name"),
     supabase.from("projects").select("id", { count: "exact", head: true }).not("deleted_at", "is", null),
     supabase.from("folders").select("id, name, color, goal").order("name"),
     supabase.from("projects").select("folder_id, status").is("deleted_at", null).not("folder_id", "is", null),
-  ]);
+    // Anything unfinished can be holding up another project.
+    supabase.from("projects").select("id, title").is("deleted_at", null).neq("status", "Complete"),
+    needsHousehold ? null : listProjects(NO_FILTERS),
+  ]));
   const folders = (folderRows ?? []) as Folder[];
   const folderById = new Map(folders.map((f) => [f.id, f]));
   const myName = hh.me;
-
-  let query = supabase.from("projects").select("*, categories(name)").is("deleted_at", null);
-
-  // Type view: improvements by default; upkeep (recurring and one-time) or everything on request.
-  const view: "improvement" | "upkeep" | "all" = sp.kind === "upkeep" || sp.kind === "all" ? sp.kind : "improvement";
-  if (view !== "all") query = query.eq("kind", view);
-
-  const status = list(sp.status);
-  if (status.length) query = query.in("status", status);
-  // Default view = projects that aren't finished. `open=0` shows everything, and
-  // asking for Complete explicitly (e.g. the dashboard) also shows completed ones.
-  const includeCompleted = sp.open === "0" || status.includes("Complete");
-  if (!includeCompleted) query = query.neq("status", "Complete");
-
-  const priorities = list(sp.priority).map(Number).filter((n) => hh.priorities.some((l) => l.value === n));
-  if (priorities.length) query = query.in("priority", priorities);
-
-  const cats = list(sp.category);
-  const catIds = cats.filter((c) => UUID.test(c));
-  if (cats.length) {
-    const parts = [catIds.length ? `category_id.in.(${catIds.join(",")})` : "", cats.includes("none") ? "category_id.is.null" : ""].filter(Boolean);
-    if (parts.length) query = query.or(parts.join(","));
-  }
-
-  const owners = list(sp.owner).filter((o) => o === "none" || hh.owners.includes(o));
-  if (owners.length) {
-    const named = owners.filter((o) => o !== "none");
-    // Owner names are free text (display names), so quote each one for PostgREST's filter syntax.
-    const quoted = named.map((o) => `"${o.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`);
-    const parts = [named.length ? `owner.in.(${quoted.join(",")})` : "", owners.includes("none") ? "owner.is.null" : ""].filter(Boolean);
-    query = query.or(parts.join(","));
-  }
-
-  // "Mine" = the signed-in person's projects plus Joint ones.
-  const mine = sp.mine === "1" && !!myName;
-  if (mine) query = query.in("owner", [myName!, "Joint"]);
-
-  const seasons = list(sp.season).filter((s) => ["Spring", "Summer", "Fall", "Winter"].includes(s));
-  if (seasons.length) query = query.overlaps("seasons", [...seasons, "Anytime"]);
-
-  // Search also matches category names.
-  const term = sp.q?.replace(/[,()"\\%_*]/g, " ").trim();
-  if (term) {
-    const matchCats = (categories ?? []).filter((c) => c.name.toLowerCase().includes(term.toLowerCase())).map((c) => c.id);
-    const fields = ["title", "notes", "next_action", "target_note"].map((f) => `${f}.ilike."%${term}%"`);
-    if (matchCats.length) fields.push(`category_id.in.(${matchCats.join(",")})`);
-    const matchFolders = folders.filter((f) => f.name.toLowerCase().includes(term.toLowerCase())).map((f) => f.id);
-    if (matchFolders.length) fields.push(`folder_id.in.(${matchFolders.join(",")})`);
-    query = query.or(fields.join(","));
-  }
-
-  switch (sp.sort) {
-    case "target": query = query.order("target_date", { ascending: true, nullsFirst: false }).order("priority").order("title"); break;
-    case "newest": query = query.order("created_at", { ascending: false }); break;
-    case "updated": query = query.order("updated_at", { ascending: false }); break;
-    case "name": query = query.order("title"); break;
-    default: query = query.order("priority").order("title"); // "priority", and the base order for "status"
-  }
-
-  const { data } = await query;
-  let projects = (data ?? []) as (Project & { deleted_at: string | null })[];
+  const filters = householdFilters(hh, categories ?? [], folders);
+  const { priorities, owners } = filters;
+  const mine = filters.mine.length > 0;
+  const { data } = early ?? await listProjects(filters);
+  let projects = (data ?? []) as (Project & { deleted_at: string | null; service_logs: { performed_on: string }[] })[];
 
   // Default sort is by status (a custom order the database can't express), then priority, then name.
   const byStatus = !sp.sort || sp.sort === "status";
@@ -108,19 +118,8 @@ export default async function Projects({ searchParams }: { searchParams: Promise
   }
 
   // Due tags: next service for recurring work, otherwise the target date.
-  const recurringIds = projects.filter((p) => isRecurring(p) && p.status !== "Complete").map((p) => p.id);
-  const blockerIds = [...new Set(projects.map((p) => p.blocked_by).filter(Boolean))] as string[];
-  const [{ data: logs }, { data: blockers }] = await Promise.all([
-    recurringIds.length
-      ? supabase.from("service_logs").select("project_id, performed_on").in("project_id", recurringIds)
-      : Promise.resolve({ data: [] as { project_id: string; performed_on: string }[] }),
-    blockerIds.length
-      ? supabase.from("projects").select("id, title, status, deleted_at").in("id", blockerIds)
-      : Promise.resolve({ data: [] as { id: string; title: string; status: string; deleted_at: string | null }[] }),
-  ]);
-  const lastService = new Map<string, string>();
-  for (const l of logs ?? []) if (!lastService.get(l.project_id) || l.performed_on > lastService.get(l.project_id)!) lastService.set(l.project_id, l.performed_on);
-  const openBlocker = new Map((blockers ?? []).filter((b) => b.status !== "Complete" && !b.deleted_at).map((b) => [b.id, b.title]));
+  const lastService = new Map(projects.map((p) => [p.id, p.service_logs[0]?.performed_on]));
+  const openBlocker = new Map((unfinished ?? []).map((b) => [b.id as string, b.title as string]));
 
   const today = isoDate();
   const soon = isoDate(DUE_SOON_DAYS);
